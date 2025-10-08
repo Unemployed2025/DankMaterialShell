@@ -1,0 +1,143 @@
+# Control Center Architecture Diagram
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                     CONTROL CENTER ARCHITECTURE                  │
+└─────────────────────────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────────────────────────┐
+│ 1. TRIGGER (DankBar Widget)                                     │
+│    Modules/DankBar/Widgets/ControlCenterButton.qml              │
+│    - Shows WiFi/Bluetooth/Audio icons                           │
+│    - Click triggers popout                                      │
+└───────────────────────────────┬─────────────────────────────────┘
+                                │ onClick()
+                                ▼
+┌─────────────────────────────────────────────────────────────────┐
+│ 2. POPOUT CONTAINER                                             │
+│    Modules/ControlCenter/ControlCenterPopout.qml                │
+│    - Main window container                                      │
+│    - Manages visibility, positioning                            │
+│    - Contains HeaderPane + DragDropGrid                         │
+└─────────────┬───────────────────────────────┬───────────────────┘
+              │                               │
+              ▼                               ▼
+┌─────────────────────────┐   ┌──────────────────────────────────┐
+│ 3A. HEADER              │   │ 3B. WIDGET GRID                  │
+│   HeaderPane.qml        │   │   DragDropGrid.qml               │
+│   - User info           │   │   - Dynamic grid layout          │
+│   - Uptime              │   │   - Drag & drop support          │
+│   - Power button        │   │   - Widget rendering             │
+└─────────────────────────┘   └────────────┬─────────────────────┘
+                                           │
+                                           ▼
+              ┌────────────────────────────────────────────────────┐
+              │ 4. WIDGET MODEL (Configuration)                    │
+              │    Models/WidgetModel.qml                          │
+              │    - Widget definitions                            │
+              │    - User configuration (SettingsData)             │
+              │    - Default widgets:                              │
+              │      • volumeSlider, brightnessSlider              │
+              │      • wifi, bluetooth                             │
+              │      • audioOutput, audioInput                     │
+              │      • nightMode, darkMode                         │
+              └────────────────┬───────────────────────────────────┘
+                               │
+                               ▼
+┌──────────────────────────────────────────────────────────────────┐
+│ 5. WIDGET COMPONENTS (Rendered based on widget.id)               │
+├──────────────────────────────────────────────────────────────────┤
+│                                                                   │
+│  SLIDERS (Widgets/)                  TOGGLES (Widgets/)          │
+│  ├─ AudioSliderRow.qml              ├─ ToggleButton.qml         │
+│  ├─ InputAudioSliderRow.qml         ├─ SmallToggleButton.qml    │
+│  └─ BrightnessSliderRow.qml         └─ (nightMode, darkMode)    │
+│                                                                   │
+│  CONNECTION PILLS (Widgets/)         ACTION PILLS (Widgets/)     │
+│  ├─ BluetoothPill.qml               ├─ BatteryPill.qml          │
+│  ├─ AudioOutputPill.qml             ├─ DiskUsagePill.qml        │
+│  ├─ AudioInputPill.qml              └─ ColorPickerPill.qml      │
+│  └─ CompoundPill.qml (base)                                      │
+│                                                                   │
+└───────────────────────────┬──────────────────────────────────────┘
+                            │
+                            ▼
+┌──────────────────────────────────────────────────────────────────┐
+│ 6. SERVICES LAYER (Data Binding)                                 │
+│    Services/                                                      │
+│    ├─ AudioService.qml ────────► Volume, devices, mute           │
+│    ├─ NetworkManagerService.qml ► WiFi, Ethernet, VPN            │
+│    ├─ BluetoothService.qml ─────► Devices, pairing, codecs       │
+│    ├─ DisplayService.qml ───────► Brightness, night mode         │
+│    ├─ SessionData.qml ──────────► Light/dark mode state          │
+│    ├─ BatteryService.qml ───────► Battery level, charging        │
+│    └─ VpnService.qml ───────────► VPN connections                │
+│                                                                   │
+│    (Widgets bind to service properties for reactive updates)     │
+└──────────────────────────────────────────────────────────────────┘
+
+┌──────────────────────────────────────────────────────────────────┐
+│ 7. DETAIL VIEWS (Expanded State)                                 │
+│    Details/                                                       │
+│    ├─ NetworkDetail.qml ────► WiFi network list                  │
+│    ├─ BluetoothDetail.qml ──► Device list, pairing               │
+│    ├─ AudioOutputDetail.qml ► Output device selection            │
+│    ├─ AudioInputDetail.qml ─► Input device selection             │
+│    ├─ BatteryDetail.qml ────► Power profiles, stats              │
+│    └─ DiskUsageDetail.qml ──► Detailed disk usage                │
+└──────────────────────────────────────────────────────────────────┘
+
+═══════════════════════════════════════════════════════════════════
+ DATA FLOW
+═══════════════════════════════════════════════════════════════════
+
+User Action → Widget Component → Service Method → System Change
+              ↓                    ↓
+              UI Update ← Property Binding ← Service Property
+
+Example: Toggle WiFi
+  1. User clicks WiFi pill (BluetoothPill.qml)
+  2. onClicked: NetworkManagerService.wifiEnabled = !enabled
+  3. Service executes nmcli command
+  4. Service property updates
+  5. Widget binding updates UI automatically
+
+═══════════════════════════════════════════════════════════════════
+ WIDGET WIDTH SYSTEM
+═══════════════════════════════════════════════════════════════════
+
+Widgets have configurable widths:
+  • 25% width = Small toggle (4 per row)
+  • 50% width = Standard pill (2 per row)
+  • 100% width = Full-width pill (1 per row)
+
+Dynamic layout (layout.js):
+  1. Calculate available width
+  2. Group widgets into rows that fit
+  3. Handle edge cases (sliders always 100%)
+  4. Support drag-reorder in edit mode
+
+═══════════════════════════════════════════════════════════════════
+ KEY PATTERNS
+═══════════════════════════════════════════════════════════════════
+
+✓ Service Singleton Pattern
+  - Services use pragma Singleton with id: root
+  - Accessed globally: AudioService.volume
+
+✓ Property Binding for Reactivity
+  - Widgets bind to service properties
+  - Changes propagate automatically via Qt
+
+✓ Smart Feature Detection
+  - Services expose availability flags
+  - Widgets hide when features unavailable
+  - Example: BluetoothService.available
+
+✓ Material Design Theming
+  - All colors from Theme singleton
+  - Consistent spacing, radius, animations
+  - Light/dark mode support
+
+═══════════════════════════════════════════════════════════════════
+```
